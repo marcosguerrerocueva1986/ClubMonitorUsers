@@ -26,7 +26,13 @@ async function cargarEstadoCuotas(pool, eventoId) {
         SUM(ec.monto_cuota) AS esperado,
         COALESCE(SUM((SELECT COALESCE(SUM(m.monto),0) FROM sport_control.evento_movimientos m
            WHERE m.evento_id = ec.evento_id AND m.jugador_id = ec.jugador_id
-             AND m.evento_fecha_id IS NOT DISTINCT FROM ec.evento_fecha_id)), 0) AS pagado
+             -- mismo criterio que la pestaña Cuotas (_admin_eventos.js)
+             AND (m.evento_fecha_id IS NOT DISTINCT FROM ec.evento_fecha_id
+               OR (NOT EXISTS (SELECT 1 FROM sport_control.evento_cuota_jugador x
+                     WHERE x.evento_id = ec.evento_id AND x.jugador_id = ec.jugador_id AND x.evento_fecha_id IS NOT DISTINCT FROM m.evento_fecha_id)
+                 AND ec.id = (SELECT y.id FROM sport_control.evento_cuota_jugador y
+                     WHERE y.evento_id = ec.evento_id AND y.jugador_id = ec.jugador_id
+                     ORDER BY y.evento_fecha_id NULLS FIRST, y.id LIMIT 1))))), 0) AS pagado
      FROM sport_control.evento_cuota_jugador ec
      JOIN sport_control.jugadores j ON j.id = ec.jugador_id
      WHERE ec.evento_id = $1
