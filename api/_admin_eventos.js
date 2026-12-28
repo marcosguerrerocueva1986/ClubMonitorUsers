@@ -93,9 +93,19 @@ async function verDetalleEvento(pool, body) {
     [eventoId]
   );
 
+  // montoPagado: cada pago va a la cuota de su misma fecha. Si el jugador
+  // no tiene cuota en la fecha del pago, se suma a una sola de sus cuotas
+  // (la General primero) para que no se pierda ni se cuente dos veces.
   const cuotas = await pool.query(
     `SELECT ec.id, ec.jugador_id AS "jugadorId", j.nombres || ' ' || j.apellidos AS jugador, ec.monto_cuota AS "montoCuota", ec.evento_fecha_id AS "eventoFechaId", ec.numero_camiseta AS "numeroCamiseta",
-       COALESCE((SELECT SUM(m.monto) FROM sport_control.evento_movimientos m WHERE m.evento_id = $1 AND m.jugador_id = ec.jugador_id AND m.evento_fecha_id IS NOT DISTINCT FROM ec.evento_fecha_id), 0) AS "montoPagado"
+       COALESCE((SELECT SUM(m.monto) FROM sport_control.evento_movimientos m
+         WHERE m.evento_id = $1 AND m.jugador_id = ec.jugador_id
+           AND (m.evento_fecha_id IS NOT DISTINCT FROM ec.evento_fecha_id
+             OR (NOT EXISTS (SELECT 1 FROM sport_control.evento_cuota_jugador x
+                   WHERE x.evento_id = $1 AND x.jugador_id = ec.jugador_id AND x.evento_fecha_id IS NOT DISTINCT FROM m.evento_fecha_id)
+               AND ec.id = (SELECT y.id FROM sport_control.evento_cuota_jugador y
+                   WHERE y.evento_id = $1 AND y.jugador_id = ec.jugador_id
+                   ORDER BY y.evento_fecha_id NULLS FIRST, y.id LIMIT 1)))), 0) AS "montoPagado"
      FROM sport_control.evento_cuota_jugador ec
      JOIN sport_control.jugadores j ON j.id = ec.jugador_id
      WHERE ec.evento_id = $1 ORDER BY j.nombres`,
